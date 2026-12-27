@@ -625,11 +625,17 @@ namespace AppManager.Core {
             var icon_root = Path.build_filename(temp_root, "icon");
             DirUtils.create_with_parents(icon_root, 0755);
 
-            // Try .DirIcon first (AppImage spec standard)
+            // Try .DirIcon first (AppImage spec standard). Some AppImages ship a
+            // .DirIcon symlink pointing at an absolute build-machine path that does
+            // not exist inside the payload; fall back to root PNG/SVG in that case.
             if (extract_entry(appimage_path, icon_root, DIRICON_NAME)) {
                 var diricon_path = Path.build_filename(icon_root, DIRICON_NAME);
                 if (File.new_for_path(diricon_path).query_exists()) {
-                    return resolve_symlink(diricon_path, appimage_path, icon_root);
+                    try {
+                        return resolve_symlink(diricon_path, appimage_path, icon_root);
+                    } catch (Error e) {
+                        debug(".DirIcon unresolvable in %s: %s; falling back to root icons", appimage_path, e.message);
+                    }
                 }
             }
 
@@ -781,9 +787,17 @@ namespace AppManager.Core {
                 has_desktop = extract_entry(appimage_path, temp_dir, "*.desktop") &&
                               find_file_in_root(temp_dir, "*.desktop") != null;
 
-                // Check icon (.DirIcon preferred)
-                has_icon = extract_entry(appimage_path, temp_dir, DIRICON_NAME) &&
-                           File.new_for_path(Path.build_filename(temp_dir, DIRICON_NAME)).query_exists();
+                // Check icon (.DirIcon preferred; a dangling .DirIcon symlink falls
+                // back to root PNG/SVG, mirroring extract_icon)
+                if (extract_entry(appimage_path, temp_dir, DIRICON_NAME) &&
+                    File.new_for_path(Path.build_filename(temp_dir, DIRICON_NAME)).query_exists()) {
+                    try {
+                        resolve_symlink(Path.build_filename(temp_dir, DIRICON_NAME), appimage_path, temp_dir);
+                        has_icon = true;
+                    } catch (Error e) {
+                        debug(".DirIcon unresolvable in %s: %s", appimage_path, e.message);
+                    }
+                }
                 if (!has_icon) {
                     has_icon = (extract_entry(appimage_path, temp_dir, "*.png") &&
                                 find_file_in_root(temp_dir, "*.png") != null) ||
